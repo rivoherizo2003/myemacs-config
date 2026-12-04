@@ -87,6 +87,8 @@
 (use-package perspective
   :ensure t
   :demand t
+  :bind (("C-c w s" . my/persp-quick-save)
+         ("C-c w l" . my/persp-quick-load))
   :custom
   (persp-mode-prefix-key (kbd "C-c M-p"))
   (persp-state-default-file (expand-file-name "persp-state" user-emacs-directory))
@@ -95,14 +97,46 @@
   :config
   (unless (bound-and-true-p persp-mode)
     (persp-mode 1))
-  (defun my/persp-save-state ()
-    (when (bound-and-true-p persp-mode)
+
+  (defvar my/persp-loaded-p nil)
+
+  (defun my/persp-save-state (&rest _)
+    (when (and (bound-and-true-p persp-mode)
+               (> (length (persp-names)) 0))
       (ignore-errors (persp-state-save persp-state-default-file))))
+
+  (defun my/persp-load-state (&optional frame)
+    (when (and (not my/persp-loaded-p)
+               (file-exists-p persp-state-default-file))
+      (with-selected-frame (or frame (selected-frame))
+        (setq my/persp-loaded-p t)
+        (ignore-errors (persp-state-load persp-state-default-file)))))
+
+  ;; Commandes rapides sans confirmation du chemin dans le minibuffer
+  (defun my/persp-quick-save ()
+    "Sauvegarde immédiatement l'espace de travail dans persp-state."
+    (interactive)
+    (persp-state-save persp-state-default-file)
+    (message "Espace de travail sauvegardé."))
+
+  (defun my/persp-quick-load ()
+    "Charge immédiatement l'espace de travail depuis persp-state."
+    (interactive)
+    (if (file-exists-p persp-state-default-file)
+        (progn
+          (persp-state-load persp-state-default-file)
+          (message "Espace de travail restauré."))
+      (message "Aucune sauvegarde trouvée (%s)." persp-state-default-file)))
+
+  ;; Sauvegarde : fermeture complète, fermeture d'une fenêtre client, et toutes les 5 min
   (add-hook 'kill-emacs-hook #'my/persp-save-state)
-  (add-hook 'emacs-startup-hook
-            (lambda ()
-              (when (file-exists-p persp-state-default-file)
-                (ignore-errors (persp-state-load persp-state-default-file))))))
+  (add-hook 'delete-frame-functions #'my/persp-save-state)
+  (run-with-idle-timer 300 t #'my/persp-save-state)
+
+  ;; Restauration : au démarrage classique OU à la création de la première fenêtre client
+  (if (daemonp)
+      (add-hook 'after-make-frame-functions #'my/persp-load-state)
+    (add-hook 'emacs-startup-hook #'my/persp-load-state)))
 
 (use-package persp-projectile
   :ensure t
